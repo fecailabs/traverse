@@ -24,6 +24,14 @@ is Traverse::CLI::run([], $out), 0, 'no mode defaults to help';
 like join('', @stdout), qr/usage:/, 'default help prints usage';
 
 @stdout = ();
+is Traverse::CLI::run(['-h'], $out), 0, 'short help flag exits zero';
+like join('', @stdout), qr/usage:/, 'short help flag prints usage';
+
+@stdout = ();
+is Traverse::CLI::run(['--help'], $out), 0, 'long help flag exits zero';
+like join('', @stdout), qr/usage:/, 'long help flag prints usage';
+
+@stdout = ();
 is Traverse::CLI::run(['version'], $out), 0, 'version exits zero';
 is join('', @stdout), "traverse 0.1.0\n", 'version prints version string';
 

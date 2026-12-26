@@ -33,6 +33,7 @@ sub run {
         }
     }
     my $mode = shift @$argv // 'help';
+    $mode = 'help' if $mode eq '-h' || $mode eq '--help';
 
     if ($mode eq 'help')    { $writer->($usage); return 0 }
     if ($mode eq 'version') { $writer->("traverse $Traverse::VERSION\n"); return 0 }
