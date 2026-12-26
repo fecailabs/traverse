@@ -116,4 +116,78 @@ like $saved, qr/\.\.\/etc\/passwd/, 'saved output carries sequences';
 is Traverse::CLI::run(['sequences', '-o', "$dir/no/such/dir/out.txt"], $out, $err), 2, 'unwritable output exits two';
 like join('', @stderr), qr/write /, 'unwritable output message';
 
+my $magic  = '..%2fetc/passwd';
+my $server = Testserver::start('magic', $magic);
+@stdout = ();
+@stderr = ();
+my $rc = Traverse::CLI::run(
+    ['attack', "http://127.0.0.1:$server->{port}/page", '-p', 'file', '--depth', '2', '-c', '1', '-t', '5', '--json'],
+    $out, $err
+);
+is $rc, 0, 'attack with hits exits zero';
+like join('', @stderr), qr/authorised security testing only/, 'attack prints banner on stderr';
+my $result = $json->(@stdout);
+is $result->{winner}{sequence}, $magic, 'attack json winner is the encoded sequence';
+is $result->{winner}{reason},   'marker', 'attack json winner reason';
+is $result->{requests},         27, 'attack json counts baseline plus every sequence';
+is $result->{param},            'file', 'attack json keeps param name';
+is scalar(@{ $result->{hits} }), 2, 'attack json keeps every hit';
+
+@stdout = ();
+@stderr = ();
+$rc = Traverse::CLI::run(
+    ['attack', "http://127.0.0.1:$server->{port}/page", '--depth', '2', '-c', '1', '-t', '5', '-q'],
+    $out, $err
+);
+is $rc, 0, 'attack text mode exits zero';
+is join('', @stderr), '', 'quiet flag suppresses the banner';
+$text = join '', @stdout;
+like $text, qr/^target http:\/\/127\.0\.0\.1:\d+\/page$/m, 'attack text shows target';
+like $text, qr/^param file$/m, 'attack text shows param';
+like $text, qr/^winner \.\.%2fetc\/passwd$/m, 'attack text shows winner';
+Testserver::stop($server);
+
+my $quiet = Testserver::start('never');
+@stdout = ();
+@stderr = ();
+$rc = Traverse::CLI::run(
+    ['attack', "http://127.0.0.1:$quiet->{port}/page", '--depth', '2', '-c', '2', '-t', '5', '--json'],
+    $out, $err
+);
+is $rc, 1, 'attack without hits exits one';
+$result = $json->(@stdout);
+is scalar(@{ $result->{hits} }), 0, 'attack json has no hits';
+is $result->{winner}, undef, 'attack json winner is null without hits';
+Testserver::stop($quiet);
+
+my $custom = Testserver::start('magic', $magic);
+@stdout = ();
+$rc = Traverse::CLI::run(
+    ['attack', "http://127.0.0.1:$custom->{port}/page", '--depth', '2', '-c', '1', '-t', '5', '--marker', 'root:x:0', '--json'],
+    $out, $err
+);
+is $rc, 0, 'custom marker attack exits zero';
+$result = $json->(@stdout);
+is $result->{winner}{marker}, 'root:x:0', 'custom marker is used and reported';
+Testserver::stop($custom);
+
+@stdout = ();
+@stderr = ();
+is Traverse::CLI::run(['attack'], $out, $err), 2, 'attack without url exits two';
+like join('', @stderr), qr/no target url given/, 'attack url message';
+
+@stdout = ();
+@stderr = ();
+is Traverse::CLI::run(['attack', 'https://host/page'], $out, $err), 2, 'attack rejects https targets';
+like join('', @stderr), qr/plain http/, 'attack https message';
+
+my $outfile = "$dir/attack.json";
+@stdout = ();
+is Traverse::CLI::run(
+    ['attack', "http://127.0.0.1:$quiet->{port}/page", '--depth', '2', '-c', '1', '-t', '5', '--json', '-o', $outfile],
+    $out, $err
+), 1, 'attack output flag keeps exit code';
+is join('', @stdout), '', 'attack output flag keeps stdout empty';
+ok -s $outfile, 'attack output flag writes the file';
+
 done_testing();

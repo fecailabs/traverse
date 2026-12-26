@@ -3,9 +3,10 @@ use strict;
 use warnings;
 
 use Getopt::Long qw(GetOptionsFromArray);
+use Traverse::Attack ();
 use Traverse::Check qw(analyse);
 use Traverse::Encode qw(encoders variants);
-use Traverse::Output qw(json save banner sequences_text encode_text validate_text);
+use Traverse::Output qw(json save banner attack_text sequences_text encode_text validate_text);
 use Traverse::Sequences qw(corpus split_prefix);
 
 my $usage = <<'USAGE';
@@ -91,6 +92,53 @@ sub run {
         my $rc = emit($writer, $errwriter, $opt, $content);
         return $rc if $rc;
         return $report->{escapes} ? 0 : 1;
+    }
+
+    if ($mode eq 'attack') {
+        my ($opt, $code) = parse_options($argv,
+            ['p=s', 'marker=s', 'depth=i', 'c=i', 't=i', 'suffix', 'json', 'o=s', 'q']);
+        return bail($errwriter, $code) if $code;
+        my $url = shift @$argv;
+        unless (defined $url && length $url) {
+            $errwriter->("no target url given\n");
+            return 2;
+        }
+        my $depth = $opt->{depth} // 6;
+        unless ($depth =~ /^\d+$/ && $depth >= 1) {
+            $errwriter->("depth must be a positive integer\n");
+            return 2;
+        }
+        my $concurrency = $opt->{c} // 8;
+        unless ($concurrency =~ /^\d+$/ && $concurrency >= 1) {
+            $errwriter->("concurrency must be a positive integer\n");
+            return 2;
+        }
+        my $timeout = $opt->{t} // 10;
+        unless ($timeout =~ /^\d+$/ && $timeout >= 1) {
+            $errwriter->("timeout must be a positive integer\n");
+            return 2;
+        }
+        my @markers = defined $opt->{marker} ? split /,/, $opt->{marker} : ();
+        banner($opt->{q}, $errwriter);
+        my $result = eval {
+            Traverse::Attack::run(
+                url         => $url,
+                param       => $opt->{p} // 'file',
+                depth       => $depth,
+                markers     => \@markers,
+                concurrency => $concurrency,
+                timeout     => $timeout,
+                suffix      => $opt->{suffix} ? 1 : 0,
+            );
+        };
+        if ($@) {
+            $errwriter->($@);
+            return 2;
+        }
+        my $content = $opt->{json} ? json($result) : attack_text($result);
+        my $rc = emit($writer, $errwriter, $opt, $content);
+        return $rc if $rc;
+        return @{ $result->{hits} } ? 0 : 1;
     }
 
     $errwriter->("unknown mode: $mode\n");
